@@ -67,8 +67,10 @@ by how much they matter for the result.
 5. **PCA / environment-sampling details chosen here (the paper underspecifies them):** the
    number of sampled environments, the stress-intensity range (`eps in (0.02, 1.0)`), and a
    fixed-step warm-started integration for the environment sweep (rather than integrating each
-   environment to machine-precision steady state). These affect exact variance ratios, not the
-   qualitative result.
+   environment to a machine-precision steady state). The integration budget (~16000 time units)
+   is of order the slowest relaxation time tau1 (~17000), so the dominant mode is only partially
+   relaxed; this affects exact variance ratios and, more importantly, underpins the Fig 6(a)
+   caveat below (the mutation cloud is at a comparable, but not identical, budget).
 
 6. **Warm-start / step-count tuning for speed** (mutant and environment integrations use a tuned
    `dt` and a fixed step count; growth rate converged to ~1e-13 vs. long solves). A performance
@@ -101,21 +103,33 @@ the environmental dominant mode **is** the slowest relaxation mode:
 `|cos(slow-mode, env-PC1)| = 0.996` at gen 120/150, with `tau1 = 17328` dominating the spectrum.
 This is the paper's central hypothesis, verified directly.
 
-**Fig 6(a) — mutations (does NOT reproduce).** On the fully-evolved network, mutation-induced
-changes cluster at PC1 ~ 0 and spread along PC3 — a *different* soft mode than the environmental
-dominant mode (PC1). They do not lie on the dominant-mode curve.
+**Fig 6(a) — mutations (does NOT reproduce; weakest claim).** On the fully-evolved network,
+mutation-induced changes cluster at PC1 ~ 0 and spread along PC3 — a *different* soft mode than the
+environmental dominant mode (PC1). They do not lie on the dominant-mode curve. *Caveat:* this is
+the least rigorously established result — the mutant and environment integration budgets
+(~1.4x and ~1x tau1) are below full relaxation of the slow mode and differ from each other, and
+there is no integration-free cross-check (as there is for 6(b)). A longer, equal-budget re-run
+(>= 2-3 tau1) would confirm or overturn it.
 
 ![Fig 6a: mutations](figures/fig6a_mutations.png)
 
 **Fig 6(b) — reaction noise (does NOT reproduce).** Reaction noise is isotropic and orthogonal
-to the dominant mode (direct KMC: noise-PC1 EVR = 0.002, angle = 89.6 deg; fluctuation-dissipation:
-`|cos| = 0.012`). The panel below (from a paper-matching-variance checkpoint) shows the noise
-(and mutation) clouds not confined to the environmental reference curve.
+to the dominant mode. Confirmed by two independent methods: the direct discrete-molecule KMC
+(noise-PC1 EVR = 0.002, angle = 89.6 deg) and the integration-free analytical
+fluctuation-dissipation covariance (top noise eigenvector likewise near-orthogonal to env-PC1).
+The panel below (from a paper-matching-variance checkpoint) shows the noise (and mutation) clouds
+not confined to the environmental reference curve.
 
 ![Fig 6 gen40: noise not aligned](figures/fig6_gen040_noise_not_aligned.png)
 
 See `EXPERIMENT_NOTES.md` for the full mechanistic explanation of why (a) and (b) do not
 reproduce under ODE selection, and what the stochastic division-time selection would add.
+
+> Note on filenames: the figures above are curated copies committed under `figures/`. The
+> `make_figures.sh` pipeline emits `fig4.png`, `fig5.png`, `fig6.png`, `fig6a.png`,
+> `fig3c_trend.png`, `history.png` into its output directory.
+> `fig6_gen040_noise_not_aligned.png` is from a gen-40 (paper-matching-variance) checkpoint, which
+> the default final-generation pipeline does not itself produce.
 
 ## Files
 

@@ -16,10 +16,11 @@ import jax, jax.numpy as jnp
 import numpy as np
 from scipy.linalg import solve_continuous_lyapunov
 
+import os
+
 from config import Config
 from environment import sample_stress, original_s
 import analysis as A
-import plotting as P
 
 jax.config.update("jax_enable_x64", True)
 cfg = Config()
@@ -47,9 +48,13 @@ def diffusion_x(net, x, cfg):
     np.add.at(B, (subs, subs), a)
     np.add.at(B, (prods, subs), -a)
     np.add.at(B, (subs, prods), -a)
+    # Import of nutrient i adds a molecule AND raises the total, so the
+    # concentration jump (Sum_i x_i = 1) is (e_i - x), not e_i (dilution term).
     imp = D * s0 * x[m:2 * m]                       # nutrient import propensities
     for i in range(m):
-        B[i, i] += imp[i]
+        v = -x.copy()
+        v[i] += 1.0                                # e_i - x
+        B += imp[i] * np.outer(v, v)
     return B
 
 
@@ -93,6 +98,7 @@ for path in sys.argv[1:]:
     scores_noise = epca.project(Xn)
     scores_env = epca.project(Xe)
     tag = path.split('/')[-1].replace('.npz', '')
-    np.savez(f"/tmp/fdt_{tag}.npz", scores_noise=scores_noise,
+    os.makedirs("runs/fdt", exist_ok=True)
+    np.savez(f"runs/fdt/fdt_{tag}.npz", scores_noise=scores_noise,
              scores_env=scores_env, align=align, evr_noise=evr_noise)
-    print(f"  saved noise/env scores for {tag}", flush=True)
+    print(f"  saved noise/env scores for {tag} to runs/fdt/", flush=True)

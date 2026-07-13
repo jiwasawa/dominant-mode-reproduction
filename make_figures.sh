@@ -4,8 +4,8 @@
 set -e
 RUN=${1:?rundir}
 FIG=${2:?figdir}
-NMAX=${3:-10000}
-KDT=${4:-100}
+NMAX=${3:-100000}   # calibrated division threshold (free parameter)
+KDT=${4:-2}         # tau-leap dt; >2 breaks the mean (see kmc_dt validation)
 FGEN=${5:-150}
 mkdir -p "$FIG"
 FINAL=$(printf "%s/gen%03d.npz" "$RUN" "$FGEN")

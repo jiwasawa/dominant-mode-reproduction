@@ -35,7 +35,7 @@ class Config:
     x_floor: float = 1e-30          # floor before taking logs / divisions
 
     # --- Stochastic (Fig 6(b)) ---
-    N_max: int = 50_000             # division threshold (calibrated; swept later)
+    N_max: int = 100_000            # division threshold (calibrated free parameter)
 
     # --- RNG ---
     seed: int = 0

@@ -48,7 +48,8 @@ def plot_fig6(mut_scores, noise_scores, ref_scores, fname):
     _scatter3d(ax2, noise_scores, "crimson", label="reaction noise", s=6, alpha=0.7)
     ax2.set_title("(b) noise in reaction dynamics")
     ax2.legend(loc="upper right", fontsize=8)
-    fig.suptitle("Fig 6: mutation & noise changes lie on the same 1D curve")
+    fig.suptitle("Fig 6: mutation & noise changes vs the environmental "
+                 "dominant-mode curve")
     fig.tight_layout(); fig.savefig(fname, dpi=150); plt.close(fig)
 
 
@@ -58,7 +59,7 @@ def plot_fig6a(mut_scores, ref_scores, fname):
     ax = fig.add_subplot(111, projection="3d")
     _scatter3d(ax, ref_scores, "0.7", label="environmental (ref)", s=5, alpha=0.4)
     _scatter3d(ax, mut_scores, "crimson", label="mutation", s=6, alpha=0.7)
-    ax.set_title("Fig 6(a): mutation changes on the dominant-mode curve")
+    ax.set_title("Fig 6(a): mutation changes vs the dominant-mode curve")
     ax.legend(loc="upper right", fontsize=8)
     fig.tight_layout(); fig.savefig(fname, dpi=150); plt.close(fig)
 
