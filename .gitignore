@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Reference papers / PDFs
+*.pdf
+
+# Simulation outputs and run artifacts
+runs/
+*.npz
+*.npy
+*.pkl
+
+# Claude Code local settings
+.claude/settings.local.json
+.claude/.cc-writes/
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp
+
+# Local agent/editor config
+.claude/
