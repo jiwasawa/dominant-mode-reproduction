@@ -1,0 +1,7 @@
+# Python 3.12. For GPU, install jax[cuda12] instead of the CPU jax below.
+numpy
+scipy
+scikit-learn
+matplotlib
+jax        # CPU. GPU: pip install "jax[cuda12]"
+pytest
