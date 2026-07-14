@@ -80,11 +80,23 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--skip_noise", action="store_true",
                     help="skip the (slow) Fig 6b noise sim; do env/mutation/spectrum only")
+    ap.add_argument("--stoch_env", action="store_true",
+                    help="also report env-PC1 EVR measured the paper's way (stochastic "
+                         "division-average) alongside the deterministic value")
     args = ap.parse_args()
     cfg = Config(N_max=args.N_max)
 
     if args.net:
         analyze_one(args.net, cfg, args, "network", args.outdir)
+        if args.stoch_env:
+            from environment import sample_stress
+            net = A.load_snapshot(args.net, "best")
+            net = dict(net, x=np.asarray(net["x"], np.float64))
+            s_env, _ = sample_stress(250, cfg, np.random.default_rng(args.seed))
+            Xs, info = SA.env_cloud_stochastic(net, cfg, s_env, args.N_max)
+            evr = A.pca_fit(Xs, 5).evr
+            print(f"[stoch env] N_max={args.N_max} min_div={info['min_div']}: "
+                  f"env EVR top3 = {[round(v * 100, 1) for v in evr[:3]]}%", flush=True)
     if args.control and args.treatment:
         mc = analyze_one(args.control, cfg, args, "ODE-selection (control)",
                          os.path.join(args.outdir, "control"))

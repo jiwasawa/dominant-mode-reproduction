@@ -23,6 +23,7 @@ from config import Config
 from network import Network, mutate
 from environment import sample_stress, original_s
 import analysis as A
+from ode_engine import integrate
 from pdmp_engine import growth_fitness, binomial_split, grow_chunk, LN2
 
 
@@ -55,29 +56,40 @@ def _single_rhs(x, subs, prods, cats, s, m, D):
     return react + transport - mu * x
 
 
-def relaxation_spectrum(net: dict, cfg: Config, v1: np.ndarray, n_modes=8):
+def relaxation_spectrum(net: dict, cfg: Config, v1: np.ndarray, n_modes=8,
+                        relax_steps=20000, dt=4.0):
     """Log-space Jacobian relaxation times and their alignment with env-PC1 (v1).
 
-    Returns the slowest ``n_modes`` relaxation times, the |cos| of each with v1,
-    and a 'soft-mode count': how many modes are slower than 1/10 of the slowest
-    (a proxy for the number of near-marginal directions; pruning reduces it).
+    The Jacobian must be taken at the ODE fixed point, so ``net['x']`` (which may be
+    a carried, still-cycling composition for a stochastically evolved network) is
+    first relaxed to the fixed point under the original environment. Only *stable*
+    modes (Re lambda < 0) are treated as relaxation modes; the marginal uniform-scaling
+    direction of the simplex normalization (Re lambda ~ 0) is excluded rather than
+    reported as a spurious ultra-slow mode. Returns the slowest ``n_modes`` relaxation
+    times, the |cos| of each mode with v1, and a soft-mode count (modes slower than
+    1/10 of the slowest).
     """
-    xstar = jnp.asarray(np.asarray(net["x"], np.float64))
+    B = 1
+    subs = jnp.asarray(net["subs"])[None]; prods = jnp.asarray(net["prods"])[None]
+    cats = jnp.asarray(net["cats"])[None]
+    s = jnp.full((B, cfg.m), 1.0 / cfg.m)
+    x0 = jnp.asarray(np.asarray(net["x"], np.float64))[None]
+    xrel = integrate(x0, subs, prods, cats, s, cfg.m, relax_steps, dt)[0]
     Jx = np.asarray(jax.jacfwd(_single_rhs)(
-        xstar, jnp.asarray(net["subs"]), jnp.asarray(net["prods"]),
-        jnp.asarray(net["cats"]), jnp.asarray(np.full(cfg.m, 1.0 / cfg.m)),
-        cfg.m, cfg.D))
-    x = np.asarray(xstar)
+        xrel, subs[0], prods[0], cats[0],
+        jnp.asarray(np.full(cfg.m, 1.0 / cfg.m)), cfg.m, cfg.D))
+    x = np.asarray(xrel)
     Jlog = (Jx * x[None, :]) / x[:, None]
     w, V = np.linalg.eig(Jlog)
     re = w.real
-    order = np.argsort(-re)[:n_modes]
+    stable = np.where(re < -1e-12)[0]                 # genuine relaxation modes only
+    order = stable[np.argsort(-re[stable])][:n_modes]
     taus = -1.0 / re[order]
     aligns = [abs(float(np.real(V[:, j]) @ v1) /
                   (np.linalg.norm(np.real(V[:, j])) * np.linalg.norm(v1) + 1e-30))
               for j in order]
     tau_slow = taus[0]
-    soft_count = int(np.sum(-1.0 / re > tau_slow / 10.0))
+    soft_count = int(np.sum(-1.0 / re[stable] > tau_slow / 10.0))
     return dict(taus=taus.tolist(), aligns=aligns,
                 slow_align_env_pc1=aligns[0], soft_mode_count=soft_count)
 
@@ -107,7 +119,7 @@ def mutation_cloud(net: dict, cfg: Config, rng, n_mut=800, n_steps=6000, dt=4.0)
 def noise_cloud_pdmp(net: dict, cfg: Config, N_max, n_cells=400, dt=4.0,
                      chunk=100, target_records=2000, key_seed=0,
                      window_cap_cycles=40):
-    """Fig 6(b): composition recorded at each division under the PDMP engine.
+    """Fig 6(b): mother composition recorded at each division under the PDMP engine.
 
     The window is sized from the network's own growth rate so ~window_cap_cycles
     divisions can occur; recording stops once target_records are collected.

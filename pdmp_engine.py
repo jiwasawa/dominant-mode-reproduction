@@ -107,10 +107,17 @@ def growth_fitness(subs, prods, cats, x0, s, cfg: Config, N_max: int,
 
     subs/prods/cats: (B,R) int32 device arrays (one network per cell).
     x0: (B,k) warm-start compositions. s: (B,m) environment. Returns dict with
-    ``mu`` (B,) realized growth rate = total log-mass / (window_steps*dt),
+    ``mu`` (B,) realized growth rate = total log-mass / (simulated time),
     ``x`` (B,k) final composition, ``div`` (B,) division counts. If
-    ``record_divisions`` is set, also returns ``records`` (list of (B,k) daughter
-    compositions sampled at divisions) -- used for the Fig 6(b) noise cloud.
+    ``record_divisions`` is set, also returns ``records`` (list of (B,k) *mother*
+    compositions at each division, i.e. the cell's composition when it reaches the
+    division threshold) -- used for the Fig 6(b) noise cloud.
+
+    Only the composition partition noise is modelled exactly (via ``binomial_split``);
+    the fluctuation of the daughter's *total* count around N_max/2 (an O(1/sqrt(N))
+    symmetric jitter of the division time) is neglected -- each division advances the
+    log-mass by exactly ln 2. This is the noise that couples to the slow modes; the
+    total-count jitter is subdominant and unbiased.
     """
     B, k, m, D = x0.shape[0], cfg.k, cfg.m, cfg.D
     x = jnp.asarray(x0, F)
@@ -125,9 +132,11 @@ def growth_fitness(subs, prods, cats, x0, s, cfg: Config, N_max: int,
     div = np.zeros(B, dtype=np.int64)
     records = []
     n_chunks = max(1, window_steps // chunk)
+    steps_done = 0
     for _ in range(n_chunks):
         key, kc = jax.random.split(key)
         x, logN = grow_chunk(x, logN, subs, prods, cats, m, D, s, chunk, dt)
+        steps_done += chunk
         logN_h = np.asarray(logN)
         mask = logN_h >= LN2
         if mask.any():
@@ -136,7 +145,7 @@ def growth_fitness(subs, prods, cats, x0, s, cfg: Config, N_max: int,
             jidx = jnp.asarray(idx)
             xd = binomial_split(x[jidx], float(N_max), kd)
             if record_divisions and len(records) < max_records:
-                comp = np.asarray(x[jidx])           # mother composition at division
+                comp = np.asarray(x[jidx])           # mother composition at division (pre-split)
                 for r in range(comp.shape[0]):
                     if len(records) < max_records:
                         records.append(comp[r])
@@ -146,7 +155,7 @@ def growth_fitness(subs, prods, cats, x0, s, cfg: Config, N_max: int,
         if record_divisions and len(records) >= max_records:
             break                              # stop once the noise cloud is filled
     total_logmass = div * LN2 + np.asarray(logN)
-    mu_real = total_logmass / (window_steps * dt)
+    mu_real = total_logmass / (max(steps_done, 1) * dt)   # divide by steps actually simulated
     out = dict(mu=mu_real, x=np.asarray(x), div=div)
     if record_divisions:
         out["records"] = records

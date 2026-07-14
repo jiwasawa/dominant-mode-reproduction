@@ -66,13 +66,13 @@ def _load_seed(seed_path, n_parents, cfg, index="best"):
         subs = d["subs"][sel].astype(np.int16)
         prods = d["prods"][sel].astype(np.int16)
         cats = d["cats"][sel].astype(np.int16)
-        x = np.asarray(d["x"][sel]).astype(np.float32)
+        x = np.asarray(d["x"][sel]).astype(np.float64)
     else:
         i = order[0] if index == "best" else int(index)
         subs = np.broadcast_to(d["subs"][i].astype(np.int16), (n_parents, R)).copy()
         prods = np.broadcast_to(d["prods"][i].astype(np.int16), (n_parents, R)).copy()
         cats = np.broadcast_to(d["cats"][i].astype(np.int16), (n_parents, R)).copy()
-        x = np.broadcast_to(np.asarray(d["x"][i]).astype(np.float32),
+        x = np.broadcast_to(np.asarray(d["x"][i]).astype(np.float64),
                             (n_parents, k)).copy()
     return subs, prods, cats, x
 
@@ -97,7 +97,10 @@ def evolve_stochastic(cfg: Config, seed_path, n_parents=300, L=30, n_gen=100,
         with open(os.path.join(outdir, "rng_state.pkl"), "rb") as fh:
             st = pickle.load(fh)
             rng.bit_generator.state = st["state"]
-            key = jax.random.PRNGKey(st["gen"] * 2654435761 % (2**31))
+            # Restore the actual JAX key so a resumed run continues the same noise
+            # stream (falls back to a gen-derived key for pre-existing checkpoints).
+            key = (jnp.asarray(st["key"]) if "key" in st
+                   else jax.random.PRNGKey(st["gen"] * 2654435761 % (2**31)))
         hp = os.path.join(outdir, "history.npy")
         history = list(map(tuple, np.load(hp))) if os.path.exists(hp) else []
         log(f"[resume] gen {start_gen}; parent mu mean={parent_mu.mean():.4e}")
@@ -158,7 +161,8 @@ def evolve_stochastic(cfg: Config, seed_path, n_parents=300, L=30, n_gen=100,
         if gen % snapshot_every == 0 or gen == n_gen:
             np.savez(os.path.join(outdir, f"gen{gen:03d}.npz"), **payload)
         with open(os.path.join(outdir, "rng_state.pkl"), "wb") as fh:
-            pickle.dump({"gen": gen, "state": rng.bit_generator.state}, fh)
+            pickle.dump({"gen": gen, "state": rng.bit_generator.state,
+                         "key": np.asarray(key)}, fh)
         np.save(os.path.join(outdir, "history.npy"), np.array(history))
         log(f"[gen {gen:3d}] mu mean={parent_mu.mean():.4e} max={parent_mu.max():.4e} "
             f"<div>={dv.mean():.1f}  ({time.time()-tg:.1f}s)")
