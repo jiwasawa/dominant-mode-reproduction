@@ -86,13 +86,13 @@ def grow_chunk(x, logN, subs, prods, cats, m, D, s, n_steps, dt):
 
 @partial(jax.jit, static_argnums=())
 def binomial_split(x, N_max, key):
-    """One cell division: counts c=x*N_max -> Binomial(c,1/2), renormalize.
+    """One cell division: integer counts c=round(x*N_max) -> Binomial(c,1/2), renormalize.
 
-    x:(B,k) composition at division (N == N_max). Returns the daughter composition
-    x' (simplex-normalized). Exact binomial partition noise, O(B*k) and only paid at
-    division events.
+    x:(B,k) composition at division (N == N_max). Counts are rounded to integers so the
+    partition is genuine molecule-partition noise. Returns the daughter composition x'
+    (simplex-normalized). O(B*k) and only paid at division events.
     """
-    c = x * N_max
+    c = jnp.round(x * N_max)
     kept = jax.random.binomial(key, c, 0.5).astype(x.dtype)
     tot = kept.sum(axis=1, keepdims=True)
     tot = jnp.where(tot <= 0.0, 1.0, tot)
