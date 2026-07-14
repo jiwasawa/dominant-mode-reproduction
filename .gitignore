@@ -31,3 +31,6 @@ Thumbs.db
 
 # Local agent/editor config
 .claude/
+
+# Working analysis outputs
+figures_stoch/
