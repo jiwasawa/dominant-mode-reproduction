@@ -4,14 +4,18 @@ Target: **Figure 6** - in an *evolved* catalytic-reaction-network cell model, th
 concentration changes caused by (a) environmental change, (b) mutation, and (c) reaction
 noise all lie on the *same* one-dimensional curve in PCA space (the "dominant mode").
 
-> **Status: full reproduction.** Under the paper's **stochastic division-time selection**
-> (implemented here as a piecewise-deterministic Markov process), environmental, mutation,
-> and reaction-noise changes all collapse onto the single dominant mode (mutation **98%** and
-> noise **99%** of their variance on the environmental dominant mode), and that mode **is** the
-> slowest relaxation mode of the dynamics (|cos| = 0.99). The congruence emerges through a sharp
-> evolutionary **transition** (~gen 60-70) at which the growth rate jumps and the dominant mode
-> becomes marginally stable. This supersedes the partial result of PR #1 and corrects its
-> diagnosis (see [Results](#results)).
+> **Status: dimension reduction reproduces in full; the growth-proportional overlap of Fig 6
+> only partly.** Under the paper's **stochastic division-time selection** (implemented as a
+> piecewise-deterministic Markov process), environmental, mutation, and reaction-noise changes
+> are all confined to the single dominant mode (98-99% of each cloud's variance lies on env-PC1),
+> and that mode **is** the slowest relaxation mode (|cos| = 0.997). This confinement emerges at a
+> sharp evolutionary **transition** (~gen 60-70). However, the three changes do **not** lie on one
+> *growth-parametrized* curve: the dominant-mode coordinate correlates with growth at **+0.92** for
+> environmental change but **-1.00** for both mutation and noise (a growth-sign split between
+> external and internal perturbations). So reaction noise sits on the environmental curve near the
+> wild type, but mutations form a separate, inverted, larger-amplitude branch. This corrects PR #1
+> (whose blocker was evolutionary depth, not the selection rule) and its overclaim. See
+> [Results](#results).
 
 ## Model (constants taken directly from the paper)
 
@@ -46,24 +50,42 @@ discrete tau-leap engine (`kmc_engine.py`) is kept as an independent Fig-6(b) cr
 
 ## Results
 
-**Fig 6 - the target.** On the deeply evolved network, all three perturbation clouds concentrate
-on the environmental dominant mode (env-PC1):
+**Confinement to the dominant mode (reproduces).** On the deeply evolved network, all three
+perturbation clouds are confined to the environmental dominant mode - the fraction of each cloud's
+variance lying along env-PC1:
 
-| perturbation | fraction of cloud variance on env-PC1 | angle to env-PC1 |
-|---|---|---|
-| environmental (defines the axis) | 100% | 0 deg |
-| mutation (0.5% of reactions replaced) | **98%** | 6 deg |
-| reaction noise (composition at each division) | **99%** | 6 deg |
+| perturbation | fraction of cloud variance on env-PC1 |
+|---|---|
+| environmental (defines the axis) | 100% |
+| mutation (0.5% of reactions replaced) | **98%** |
+| reaction noise (composition at each division) | **99%** |
 
-![Fig 6: mutation & noise on the dominant-mode curve](figures/fig6.png)
+This is the paper's central dimension-reduction claim: high-dimensional change reduced to one axis.
 
-**The congruence emerges at a sharp transition.** It does not exist early in evolution; around
+**Growth-proportional overlap (only partial).** The three changes ride the *same* axis but not the
+same growth-parametrized curve. The dominant-mode coordinate correlates with growth rate at **+0.92**
+for environmental change and **-1.00** for both mutation and noise. Reaction noise is small and sits
+on the environmental curve at the wild type; mutations are large (0.5% replacement collapses growth
+for ~56% of mutants) and, being inverted, form a separate branch far along the axis (past the
+environmental range), plus a nonlinear off-axis bulge that shrinks with mutation size. The plot below
+shows all three on the one axis with the growth-sign split; `figures/fig6.png` and
+`figures/fig6a_geometry.png` show the same in PC space.
+
+![All three on the dominant mode, with the growth-sign split](figures/fig6_growth_axis.png)
+
+**Interpretation.** The dominant mode is the growth-dilution direction of the normalized ODE.
+Environmental change sets growth via the input (nutrients co-vary `+` with growth); mutation and
+noise change growth via internal processing at fixed input (species accumulate as dilution weakens),
+coupling to the same mode with the opposite sign. This growth-sign split appears specific to the
+Sato-Kaneko ODE proxy; whether the paper's exact discrete dynamics avoid it is untested here.
+
+**Confinement emerges at a sharp transition.** It does not exist early in evolution; around
 generation 55-70 the growth rate jumps ~14x and, *simultaneously*, the dominant mode becomes the
-slowest relaxation mode (|cos(slowest mode, env-PC1)|: 0.01 -> 0.99) and mutation/noise changes
-collapse onto it. This is the paper's Fig 7/8 mechanism, shown here to be the *cause* of the
-congruence.
+slowest relaxation mode (|cos(slowest mode, env-PC1)|: 0.01 -> 0.99) and mutation/noise variance
+collapses onto it (the metric below is variance-on-axis, i.e. confinement, not curve overlap). This
+is the paper's Fig 7/8 mechanism.
 
-![Congruence emergence at the transition](figures/congruence_trend.png)
+![Confinement emergence at the transition](figures/congruence_trend.png)
 
 **Fig 4 - the dominant mode.** Evolved network: environmental changes collapse onto a clean 1-D
 curve. Random network: a scattered cloud.
@@ -75,16 +97,17 @@ growth-rate axis.
 
 ![Fig 5: growth vs PC1](figures/fig5.png)
 
-**Correction to PR #1.** The earlier attempt reproduced Fig 4/5 but not Fig 6, and blamed its use
-of ODE fixed-point selection. That diagnosis was wrong: the true prerequisite for Fig 6 is
-**evolutionary depth** - crossing the transition at which the dominant mode becomes the slowest
-relaxation mode. Both selection rules reach it. The deep ODE-selected network (gen 100) already
-shows mutation 98% / noise 99% on env-PC1; continuing under the paper's stochastic division-time
-selection preserves the congruence with genuine division events, and (bonus) stochastic selection
-started from a pre-transition seed (gen 60) drives the transition within a few generations. The
-one number that differs from the paper is the deterministic env-PC1 EVR (~100% here vs the paper's
-74%): our Sato-Kaneko ODE produces a more perfectly 1-D environmental response than the paper's
-discrete dynamics; the congruence - the central Fig-6 claim - reproduces regardless.
+**Correction to PR #1.** The earlier attempt reproduced Fig 4/5 but not the mutation/noise part of
+Fig 6, and blamed its use of ODE fixed-point selection. That diagnosis was wrong: the prerequisite
+for confining mutation/noise to the dominant mode is **evolutionary depth** - crossing the transition
+at which the dominant mode becomes the slowest relaxation mode. Both selection rules reach it. The
+deep ODE-selected network (gen 100) already confines mutation (98%) and noise (99%) to env-PC1;
+continuing under the paper's stochastic division-time selection preserves this with genuine division
+events, and (bonus) stochastic selection started from a pre-transition seed (gen 60) drives the
+transition within ~10 generations. Two caveats remain versus the paper: (i) the growth-sign split
+above (mutation/noise overlap the environmental curve only for noise, near the wild type); and
+(ii) the deterministic env-PC1 EVR saturates near 100% here vs the paper's 74% (our Sato-Kaneko ODE
+gives a cleaner 1-D response than the paper's discrete dynamics).
 
 ## Files
 

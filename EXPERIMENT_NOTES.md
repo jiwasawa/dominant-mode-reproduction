@@ -2,60 +2,58 @@
 
 ## Goal
 
-Fully reproduce Figure 6 of the paper: in an *evolved* catalytic-reaction-network cell model, the high-dimensional concentration changes caused by (a) environmental change, (b) genetic mutation, and (c) reaction noise all collapse onto the *same* one-dimensional curve in PCA space (the "dominant mode").
-The earlier attempt (PR #1) reproduced the environmental dominant mode (Fig 4/5) but not the mutation/noise congruence of Fig 6, and attributed the gap to its use of deterministic ODE fixed-point selection instead of the paper's stochastic division-time selection.
-This round implements the paper's stochastic division-time selection and re-examines the congruence.
+Reproduce Figure 6 of the paper: in an *evolved* catalytic-reaction-network cell model, the high-dimensional concentration changes caused by (a) environmental change, (b) genetic mutation, and (c) reaction noise all collapse onto the *same* one-dimensional dominant mode in PCA space.
+The earlier attempt (PR #1) reproduced the environmental dominant mode (Fig 4/5) but not the mutation/noise part of Fig 6, and attributed the gap to its use of deterministic ODE fixed-point selection instead of the paper's stochastic division-time selection.
+This round implements the paper's stochastic division-time selection and re-examines Fig 6.
 
 ## What was built
 
-**Stochastic division-time selection, implemented as a piecewise-deterministic Markov process (PDMP)** (`pdmp_engine.py`).
-The paper selects cells on the inverse of their average division time, measured from a discrete-molecule simulation of growth through division.
-The exact discrete-molecule tau-leap engine runs at only ~5e3 cell-steps/s on the GPU and cannot batch more than a few thousand cells, which makes discrete-molecule *evolution* (5e4 cells x 100 generations) infeasible.
-The PDMP keeps the essential physics at ~2.8e5 cell-steps/s: the cell composition follows the deterministic mass-action ODE (Sato-Kaneko Eqs. 8-9, simplex-normalized) between divisions, and at each division the molecule counts are split with **exact binomial partition noise** (`c_i -> Binomial(c_i, 1/2)`, renormalize).
-Fitness is the realized inverse average division time (log-mass produced / window time) over a fixed window, with a division-partition kick applied to the warm start so the soft-mode-pruning pressure is present even when the growth rate is small.
-This is the large-N limit of the paper's discrete model that keeps the dominant, O(1/sqrt(N)) division-partition noise and drops only the subdominant (and expensive) within-cycle reaction shot noise.
+**Stochastic division-time selection, as a piecewise-deterministic Markov process (PDMP)** (`pdmp_engine.py`).
+The paper selects cells on the inverse of their average division time from a discrete-molecule simulation.
+The exact discrete-molecule tau-leap runs at ~5e3 cell-steps/s on the GPU and cannot batch enough cells for evolution.
+The PDMP keeps the essential physics at ~2.8e5 cell-steps/s: deterministic mass-action ODE flow between divisions plus exact integer binomial molecule-partition noise at each division; fitness = realized inverse average division time over a fixed window.
+float64 throughout (the mass-action scatter-add has a ~17x slower float32 GPU kernel here).
 
-## Key result: Fig 6 fully reproduces, at a sharp evolutionary transition
+## What reproduces, and what does not
 
-Measuring the three perturbation clouds on the *deeply* evolved network and projecting them onto the environmental Fig-4 PCA axes:
+### Reproduces cleanly
 
-| perturbation | fraction of cloud variance on env-PC1 | angle to env-PC1 |
-|---|---|---|
-| environmental (defines the axis) | 100% (PC1 EVR) | 0 deg |
-| **mutation** (0.5% of reactions replaced) | **98%** | **6 deg** |
-| **reaction noise** (composition at each division, stochastic sim) | **99%** | **6 deg** |
+- **Dimension reduction / the dominant mode (Fig 4).** After evolution, environmental changes across many `(E, eps)` collapse onto a clean 1-D curve; a random network is a scattered cloud.
+- **Growth-rate axis (Fig 5).** The dominant mode is monotonically related to growth rate.
+- **The mechanism (Fig 7/8).** The dominant mode *is* the slowest relaxation mode of the log-concentration Jacobian (|cos(slowest mode, env-PC1)| = 0.997).
+- **Confinement of all three perturbations to the one dominant mode.** Environmental, mutation, and reaction-noise concentration changes are all confined to the single dominant mode: 98-99% of each cloud's variance lies along env-PC1. This is the paper's central structural claim (high-dimensional change reduced to one axis), and it holds for all three perturbation types.
+- **The confinement emerges at a sharp evolutionary transition** (~gen 60-70): the growth rate jumps ~14x and, simultaneously, the dominant mode becomes the slowest relaxation mode and mutation/noise variance collapses onto it (`congruence_trend.png`). Before the transition, mutation/noise excite many modes; after it, they are confined to the dominant mode.
 
-All three collapse onto the single dominant mode. This is Fig 6.
+### Does NOT fully reproduce: the growth-proportional *overlap* of Fig 6a/6b
 
-The congruence does **not** exist early in evolution and appears through a **sharp transition** around generation 55-70 (`congruence_trend.png`). Across the ODE run:
+The stronger reading of Fig 6 - that environmental, mutation, and noise changes lie on the *same growth-parametrized curve* (the paper's Eq. 15, with a common sign) - does not hold here. All three ride the same axis, but the growth-rate correspondence **splits by perturbation type**:
 
-| generation | mu | env-PC1 EVR | mutation variance on env-PC1 | \|cos(slowest mode, env-PC1)\| |
-|---|---|---|---|---|
-| 0-50 | 1.2e-6 -> 2.3e-6 | 21% -> 90% | ~0.1% (orthogonal) | ~0.01 |
-| 60 | 8.8e-6 | 99.8% | 7% | 0.33 |
-| 70 | 3.2e-5 | 100% | **98%** | 0.94 |
-| 100 | 5.4e-5 | 100% | 98% | 0.99 |
+| perturbation | corr(dominant-mode coord, growth rate) |
+|---|---|
+| environmental | **+0.92** |
+| mutation (0.02% - 0.5%) | **-1.00** |
+| reaction noise | **-1.00** |
 
-At the transition the growth rate jumps ~14x and, **simultaneously**, the dominant mode env-PC1 becomes the *slowest relaxation mode* of the log-concentration Jacobian (|cos| 0.01 -> 0.99), and mutation/noise changes collapse onto it.
-This directly confirms the paper's Fig 7/8 mechanism (the dominant mode is the slowest relaxation mode) and shows it is the *cause* of the congruence: before the dominant mode is the slow mode, mutations and noise excite other (fast, and one growth-neutral ultra-slow) directions; once it is, both project onto it.
+So an environment that lowers growth moves the state to one end of the axis, while a mutation or a noise fluctuation that lowers growth moves it to the *other* end (`fig6_growth_axis.png`). Mutation and noise are mutually consistent (both internal perturbations at fixed environment); both are inverted relative to environmental change. The inversion is fundamental, not an amplitude or under-relaxation artifact (identical for 0.02%-0.5% mutations and at integration budgets from 24k to 320k time units).
 
-## The corrected conclusion (vs PR #1)
+Consequences seen in the Fig-6 PCA plot (`fig6.png`, `fig6a_geometry.png`):
+- **Reaction noise (Fig 6b)** is small-amplitude and sits essentially *on* the environmental curve at the wild type - the noise panel reproduces well visually; only its internal growth-correlation carries the inverted sign.
+- **Mutations (Fig 6a)** are large (0.5% replacement collapses growth for ~56% of mutants) and, being inverted, form a separate branch far along the axis (dominant-mode coord ~ +23 vs the wild type at +1.4 and the environmental range ending at +12). A large-amplitude nonlinear off-axis (PC3) bulge adds to the separation (it shrinks from -1.3 at 0.5% to -0.08 at 0.02%). So mutations are confined to the same mode but do **not** overlap the environmental curve.
 
-The earlier attempt's diagnosis was not right. The missing ingredient was **not** the stochastic selection rule per se; it was **evolutionary depth** - the run had to cross the transition at which the dominant mode becomes the slowest relaxation mode.
-Both selection rules reproduce Fig 6 once past the transition: the deep ODE-selected network (gen 100) already shows mutation 98% / noise 99% on env-PC1, and continuing under the paper's stochastic division-time selection preserves the congruence with genuine division events (`<div>` ~ 1 real division per fitness window).
-The reaction-noise panel (Fig 6b) is, by nature, measured with the stochastic division dynamics (binomial partition noise sampled at each division); it concentrates on env-PC1 because the dominant mode's relaxation time (tau1 ~ 2e4 t.u.) exceeds the division cycle time (T_cyc ~ 1.3e4 t.u.), so slow-mode fluctuations are not averaged away between divisions - again the paper's Fig 7 mechanism.
+**Interpretation.** The dominant mode is the growth-dilution direction of the normalized ODE. Environmental change sets growth through the *input* (nutrient supply co-varies with growth in the `+` direction); mutation and noise change growth through *internal* processing at fixed input (species accumulate as dilution weakens when growth drops), which couples to the same mode with the opposite sign. This growth-sign split is a property of the Sato-Kaneko ODE proxy used for the dynamics; whether the paper's exact discrete-molecule dynamics avoid it is untested here.
 
-## Deviations from the paper (and why)
+## Role of the stochastic selection, and the correction to PR #1
 
-- **PDMP instead of exact discrete-molecule dynamics for selection.** Faithful in the large-N limit; keeps exact division-partition noise, drops within-cycle reaction shot noise (subdominant, and the expensive part). The discrete tau-leap engine is retained as an independent Fig-6(b) cross-check.
-- **Bootstrap from an ODE-evolved seed.** Early generations have mu ~ 1e-6, giving division cycles ~ 1e6 time units; stochastic evolution from scratch through those is prohibitively slow. We evolve the fast, validated ODE selection to a seed and then apply stochastic division-time selection. The seed choice does not affect the congruence, which is a property of the deeply evolved network.
-- **Deterministic env-PC1 EVR saturates near 100%, vs the paper's 74%.** Our Sato-Kaneko ODE dynamics produce a more perfectly one-dimensional environmental response than the paper's discrete model; the congruence (the central Fig-6 claim) reproduces regardless. The paper's exact 74/8/5% split is a property of its noisier discrete dynamics, not of the congruence.
+The confinement (and the transition that produces it) is reached under **both** ODE and stochastic division-time selection - it is a consequence of evolutionary *depth* (crossing the transition where the dominant mode becomes the slowest mode), which PR #1 never crossed/analyzed. So PR #1's diagnosis (that the ODE-vs-stochastic selection rule was the blocker) was not right. The stochastic division-time selection is nevertheless implemented faithfully here, reproduces the confinement with genuine division events, and drives the transition from a pre-transition seed in ~10 generations.
+
+## Deviations from the paper
+
+- **PDMP instead of exact discrete-molecule dynamics for selection** (large-N limit; keeps exact division-partition noise, drops subdominant within-cycle reaction shot noise). The discrete tau-leap engine remains as a Fig-6(b) cross-check.
+- **Bootstrap from an ODE-evolved seed** (early-generation division cycles ~1e6 t.u. make from-scratch stochastic evolution prohibitive). The seed does not affect the confinement, a property of the deeply evolved network.
+- **Deterministic env-PC1 EVR saturates near 100% vs the paper's 74%** - our ODE dynamics give a more perfectly 1-D environmental response than the paper's discrete model.
 - **N_max (division threshold / noise amplitude) is a free parameter** (unpublished for k=1000).
-
-## Compute
-
-JAX float64 on the RTX PRO 6000 Blackwell / RTX 6000 Ada. float32 was 17x slower here because the mass-action scatter-add has a slow float32 GPU kernel. ODE bootstrap: ~2 h for 100 generations. Stochastic division-time evolution: ~90 s/generation for 4000 cells at a 6000-step window.
 
 ## TLDR
 
-The paper's central result reproduces **in full**. Evolution collapses environmental, genetic (mutation), and reaction-noise concentration changes onto a **single dominant mode** (mutation 98% and noise 99% of their variance on the environmental dominant mode), and that mode **is** the slowest relaxation mode of the dynamics (|cos| = 0.99). The congruence appears through a sharp transition (~gen 60-70) at which the growth rate jumps and the dominant mode becomes marginally stable. Implementing the paper's **stochastic division-time selection** (as a PDMP with exact binomial division-partition noise and inverse-division-time fitness) reproduces the result with genuine division events; it also corrects the earlier attempt's conclusion, since the true prerequisite for Fig 6 is evolutionary depth (crossing the transition), which both ODE and stochastic selection reach.
+The paper's **dominant-mode / dimension-reduction result reproduces**: evolution collapses environmental change onto a 1-D mode that is the growth axis and the slowest relaxation mode, and mutation and reaction-noise changes are confined to that same mode (98-99% of variance), emerging at a sharp transition. Implementing the paper's **stochastic division-time selection** (a PDMP with exact binomial partition noise and inverse-division-time fitness) reproduces this and corrects PR #1's diagnosis (the prerequisite is evolutionary depth, not the selection rule).
+The **stronger Fig-6 claim - that all three changes lie on one growth-proportional curve - only partly holds**: the growth-rate correspondence splits by perturbation type (environmental `+`, mutation/noise `-`), so reaction noise sits on the environmental curve near the wild type but mutations form a separate, inverted, larger-amplitude branch. This growth-sign split appears to be a property of the Sato-Kaneko ODE proxy.
