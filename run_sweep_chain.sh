@@ -7,8 +7,8 @@ WAIT_PID="$1"; shift
 if [ "$WAIT_PID" != "0" ]; then
   while ps -p "$WAIT_PID" >/dev/null 2>&1; do sleep 20; done
 fi
-COMMON="--n_env 120 --n_mut 160 --mut_frac 0.001 --target_div 15 --burn_div 5 \
-        --n_noise 160 --noise_target_div 12 --min_div_keep 7 --n_boot 1000 \
+COMMON="--n_env 120 --n_mut 150 --mut_frac 0.005 --target_div 12 --burn_div 4 \
+        --n_noise 160 --noise_target_div 12 --min_div_keep 4 --n_boot 1000 \
         --max_cycle_slack 3.0 --seed 0"
 for NMAX in "$@"; do
   echo "=== [GPU$CVD] N_max=$NMAX starting $(date) ==="

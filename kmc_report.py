@@ -118,7 +118,10 @@ def curve_residual(env_scores: np.ndarray, env_growth: np.ndarray,
     rn = np.linalg.norm(resid, axis=1) / scale
     med = float(np.median(rn)); frac025 = float((rn <= 0.25).mean())
     if med <= 0.15 and frac025 >= 0.80:
-        verdict = "overlap"
+        # In-range samples overlap the env curve. But if a large fraction of the
+        # cloud falls OUTSIDE the env growth range, those out-of-range samples
+        # form a separate branch and a blanket "overlap" would be misleading.
+        verdict = "overlap" if frac_in >= 0.70 else "overlap-in-range"
     elif med >= 0.30:
         verdict = "separated"
     else:

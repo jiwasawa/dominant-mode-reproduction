@@ -43,6 +43,11 @@ def test_curve_residual_overlap_vs_separated():
     inv = np.stack([-g + 3, 0.1 * g, np.zeros_like(g)], axis=1)
     cr_inv = R.curve_residual(env_sc, g, inv, g)
     assert cr_inv.verdict == "separated"
+    # in-range samples on the curve, but only 40% within env growth range -> overlap-in-range
+    gmix = np.concatenate([g[:32], g.max() + np.linspace(0.1, 1.0, 48)])
+    mix = np.stack([np.interp(gmix, g, g), 0.1 * gmix, np.zeros_like(gmix)], axis=1)
+    cr_mix = R.curve_residual(env_sc, g, mix, gmix)
+    assert cr_mix.verdict == "overlap-in-range" and cr_mix.frac_in_range < 0.7
 
 
 def test_sign_verdict_split_and_overlap():
