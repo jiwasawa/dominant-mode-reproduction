@@ -89,7 +89,8 @@ def main():
     out["pass"] = bool(dgrowth < 0.02 and pc1_corr > 0.98 and
                        out["env_sign_shift"] < 0.05 and out["mut_sign_shift"] < 0.05)
     print(json.dumps(out, indent=2))
+    return out["pass"]
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(0 if main() else 1)

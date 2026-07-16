@@ -144,12 +144,17 @@ def build_markdown(metrics, sweep_dir):
             f"{'yes' if m.get('pseudocount_sign_stable') else 'NO'} | "
             f"**{_row_verdict(m)}** |")
 
-    lines.append("\n> The per-row `verdict` is the strict split/overlap classifier. It reads "
-                 "*ambiguous* only because the small-amplitude reaction-noise correlation "
-                 "(weakly **positive**, and shrinking as noise vanishes at large N_max) does "
-                 "not reach the split threshold. The decisive quantity -- the mutation "
-                 "growth-sign -- is an unambiguous, CI-tight **-1.0** at every N_max, opposite "
-                 "the environmental **+0.94**.\n")
+    def _rng(name):
+        vs = [_cloud(m, name)["pearson"] for m in metrics if _cloud(m, name)]
+        return (min(vs), max(vs)) if vs else (float("nan"), float("nan"))
+    er, mr, nr = _rng("env"), _rng("mutation"), _rng("noise")
+    lines.append(
+        "\n> The per-row `verdict` is the strict split/overlap classifier. It reads "
+        "*ambiguous* only because the small-amplitude reaction-noise correlation "
+        f"(weakly **positive**, {nr[0]:+.2f} to {nr[1]:+.2f} over this sweep) does not reach "
+        "the split threshold. The decisive quantity -- the mutation growth-sign -- is a "
+        f"CI-tight **{mr[1]:+.2f}** to **{mr[0]:+.2f}** at every N_max, opposite the "
+        f"environmental **{er[0]:+.2f}** to **{er[1]:+.2f}**.\n")
 
     # EVR calibration against the paper's 74/8/5%.
     pts = [(m["N_max"], (m.get("env_evr_top3") or [None])[0]) for m in metrics]

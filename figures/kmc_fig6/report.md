@@ -12,7 +12,7 @@ Network: `runs/ode_evo/gen100.npz` (mu = 5.372e-05); mutation fraction = 0.5% of
 | 10,000 | +0.94 [+0.93,+0.96] | -1.00 [-1.00,-1.00] | +0.15 [+0.11,+0.19] | 0.02 (overlap-in-range) | 46%/1%/1% | yes | **ambiguous** |
 | 100,000 | +0.94 [+0.93,+0.96] | -1.00 [-1.00,-1.00] | +0.18 [+0.14,+0.22] | 0.01 (overlap-in-range) | 90%/0%/0% | yes | **ambiguous** |
 
-> The per-row `verdict` is the strict split/overlap classifier. It reads *ambiguous* only because the small-amplitude reaction-noise correlation (weakly **positive**, and shrinking as noise vanishes at large N_max) does not reach the split threshold. The decisive quantity -- the mutation growth-sign -- is an unambiguous, CI-tight **-1.0** at every N_max, opposite the environmental **+0.94**.
+> The per-row `verdict` is the strict split/overlap classifier. It reads *ambiguous* only because the small-amplitude reaction-noise correlation (weakly **positive**, +0.12 to +0.18 over this sweep) does not reach the split threshold. The decisive quantity -- the mutation growth-sign -- is a CI-tight **-1.00** to **-1.00** at every N_max, opposite the environmental **+0.94** to **+0.94**.
 
 ## env-PCA calibration vs the paper's 74/8/5%
 

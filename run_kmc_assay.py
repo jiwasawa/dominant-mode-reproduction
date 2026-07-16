@@ -98,8 +98,9 @@ def main():
     ap.add_argument("--outdir", default=None)
     ap.add_argument("--n_env", type=int, default=120)
     ap.add_argument("--n_mut", type=int, default=200)
-    ap.add_argument("--mut_frac", type=float, default=0.0005,
-                    help="fraction of reactions mutated (default 0.05%, local response)")
+    ap.add_argument("--mut_frac", type=float, default=0.005,
+                    help="fraction of reactions mutated (default 0.5%, the production "
+                         "regime; a strong, sign-stable mutation displacement)")
     ap.add_argument("--target_div", type=int, default=25)
     ap.add_argument("--burn_div", type=int, default=5)
     ap.add_argument("--dt", type=float, default=1.0)
@@ -185,9 +186,12 @@ def main():
     else:
         kmc_on_ode = {}
 
-    # ---- pseudocount robustness: replay env/mut sign at p in {0.1, 0.5, 1.0} ----
-    # Uses pooled raw counts so no re-simulation is needed. If the env or mutation
-    # sign flips with the pseudocount, the result at this N_max is not decisive.
+    # ---- zero-count robustness: independent pooled-count estimator at p in {0.1,0.5,1.0} ----
+    # The primary measurement applies a Jeffreys(0.5) pseudocount per division and averages
+    # those compositions. This cross-check instead pools the raw counts across a condition's
+    # divisions and applies one pseudocount p -- a *different* zero-count estimator. Its sign
+    # agreeing with the primary's (env +, mutation -) across p is convergent evidence that the
+    # sign is not an artifact of the zero-count policy, not a variation of the primary estimator.
     pseudo_rob = {}
     env_pc = res.pooled_counts[:ne][env_keep]; env_pt = res.pooled_total[:ne][env_keep]
     mut_pc = res.pooled_counts[ne:][mut_keep]; mut_pt = res.pooled_total[ne:][mut_keep]
