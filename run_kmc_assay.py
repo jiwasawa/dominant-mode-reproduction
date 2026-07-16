@@ -72,16 +72,22 @@ def ode_rung(net, cfg, cond, n_steps=6000, dt=4.0):
     return dict(env_log=Xe, env_growth=mue, mut_log=Xmut, mut_growth=mumut)
 
 
-def signs_on_basis(basis, sign_flip, clouds, n_boot, seed):
-    """corr(PC1, growth) for each cloud projected on ``basis`` (already oriented)."""
+def signs_on_basis(basis, clouds, n_boot, seed, group_map=None):
+    """corr(PC1, growth) for each cloud projected on ``basis`` (already oriented).
+
+    ``group_map`` optionally maps a cloud name to per-sample cluster labels, so
+    that cloud's correlation is cluster-bootstrapped (used for the reaction-noise
+    cloud, whose records are correlated repeated divisions of a few cells).
+    """
+    group_map = group_map or {}
     out = {}
     for name, (logc, growth) in clouds.items():
         if logc.shape[0] < 3:
             out[name] = None
             continue
         sc = basis.project(logc)
-        out[name] = dict(corr=R.corr_dict(R.boot_corr(sc[:, 0], growth, n_boot, seed)),
-                         scores=sc, growth=growth)
+        c = R.boot_corr(sc[:, 0], growth, n_boot, seed, groups=group_map.get(name))
+        out[name] = dict(corr=R.corr_dict(c), scores=sc, growth=growth)
     return out
 
 
@@ -140,9 +146,10 @@ def main():
 
     # ---- KMC noise cloud (WT replicates, per-division samples) ----
     if args.skip_noise:
-        kmc_noise_log = np.zeros((0, cfg.k)); kmc_noise_g = np.zeros(0); ninfo = {}
+        kmc_noise_log = np.zeros((0, cfg.k)); kmc_noise_g = np.zeros(0)
+        kmc_noise_cells = np.zeros(0, int); ninfo = {}
     else:
-        kmc_noise_log, kmc_noise_g, ninfo = K.noise_cloud_kmc(
+        kmc_noise_log, kmc_noise_g, kmc_noise_cells, ninfo = K.noise_cloud_kmc(
             net, original_s(cfg), cfg, args.N_max, n_cells=args.n_noise,
             target_div=args.noise_target_div, dt=args.dt, chunk=args.chunk,
             mu_ref=mu_ref, seed=args.seed + 1)
@@ -150,9 +157,15 @@ def main():
 
     # ---- KMC basis (paper-faithful) ----
     kmc_basis, kmc_sign = R.build_basis(kmc_env_log, kmc_env_g)
+    if kmc_env_log.shape[0] < 3 or kmc_mut_log.shape[0] < 3:
+        raise SystemExit(f"[assay] too few kept conditions (env={kmc_env_log.shape[0]}, "
+                         f"mut={kmc_mut_log.shape[0]}); lower --min_div_keep, raise "
+                         f"--max_cycle_slack, or widen sampling.")
     kmc_clouds = {"env": (kmc_env_log, kmc_env_g), "mutation": (kmc_mut_log, kmc_mut_g),
                   "noise": (kmc_noise_log, kmc_noise_g)}
-    kmc_on_kmc = signs_on_basis(kmc_basis, kmc_sign, kmc_clouds, args.n_boot, args.seed)
+    # Cluster-bootstrap the noise cloud over its source cells (correlated repeated divisions).
+    kmc_on_kmc = signs_on_basis(kmc_basis, kmc_clouds, args.n_boot, args.seed,
+                                group_map={"noise": kmc_noise_cells})
 
     # ---- ODE rung on the same conditions ----
     ode_on_ode = {}; ode_basis = None
@@ -165,9 +178,10 @@ def main():
         ode_mut_g = odr["mut_growth"][mut_keep] if odr["mut_growth"].shape[0] == args.n_mut else odr["mut_growth"]
         ode_basis, _ = R.build_basis(ode_env_log, ode_env_g)
         ode_clouds = {"env": (ode_env_log, ode_env_g), "mutation": (ode_mut_log, ode_mut_g)}
-        ode_on_ode = signs_on_basis(ode_basis, 1, ode_clouds, args.n_boot, args.seed)
+        ode_on_ode = signs_on_basis(ode_basis, ode_clouds, args.n_boot, args.seed)
         # KMC clouds on the ODE basis: basis-artifact discriminator
-        kmc_on_ode = signs_on_basis(ode_basis, 1, kmc_clouds, args.n_boot, args.seed)
+        kmc_on_ode = signs_on_basis(ode_basis, kmc_clouds, args.n_boot, args.seed,
+                                    group_map={"noise": kmc_noise_cells})
     else:
         kmc_on_ode = {}
 
@@ -194,7 +208,7 @@ def main():
     cr_mut = R.curve_residual(env_sc, kmc_env_g,
                               kmc_on_kmc["mutation"]["scores"], kmc_mut_g)
     cr_noise = (R.curve_residual(env_sc, kmc_env_g, kmc_on_kmc["noise"]["scores"],
-                                 kmc_noise_g) if kmc_noise_log.shape[0] > 2 else None)
+                                 kmc_noise_g) if kmc_on_kmc.get("noise") else None)
 
     # ---- sign verdict ----
     def _c(d): return R.Corr(**d["corr"]) if d else R.Corr(float("nan"), (float("nan"),) * 2,
@@ -226,7 +240,8 @@ def main():
              mut_log=kmc_mut_log, mut_growth=kmc_mut_g,
              noise_log=kmc_noise_log, noise_growth=kmc_noise_g,
              env_scores=env_sc, mut_scores=kmc_on_kmc["mutation"]["scores"],
-             noise_scores=kmc_on_kmc["noise"]["scores"] if kmc_noise_log.shape[0] else np.zeros((0, 10)),
+             noise_scores=kmc_on_kmc["noise"]["scores"] if kmc_on_kmc.get("noise") else np.zeros((0, 10)),
+             noise_cells=kmc_noise_cells,
              env_pooled_counts=env_pc, env_pooled_total=env_pt,
              mut_pooled_counts=mut_pc, mut_pooled_total=mut_pt,
              n_div_post=res.n_div_post, evr=kmc_basis.evr)
@@ -234,7 +249,7 @@ def main():
     P.plot_kmc_growth_axis(
         env_sc[:, 0], kmc_env_g,
         kmc_on_kmc["mutation"]["scores"][:, 0], kmc_mut_g,
-        (kmc_on_kmc["noise"]["scores"][:, 0], kmc_noise_g) if kmc_noise_log.shape[0] else None,
+        (kmc_on_kmc["noise"]["scores"][:, 0], kmc_noise_g) if kmc_on_kmc.get("noise") else None,
         args.N_max, os.path.join(outdir, "growth_axis.png"))
 
     print(json.dumps(metrics, indent=2, default=float), flush=True)

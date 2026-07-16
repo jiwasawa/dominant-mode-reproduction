@@ -12,17 +12,25 @@ artifact or a real feature that survives finite-N discreteness.
 Key differences from ``kmc_engine.run_stochastic`` (which biased per-condition
 averages toward fast cells by stopping on a *global* record count):
 
-  * **Per-condition division-averaging, no fast-cell bias.** Every condition
-    (each environment, each mutant) is a cell with its own network and its own
-    environment. Each condition is grown until it has accumulated exactly
-    ``target_div`` *post-burn* divisions; the first ``burn_div`` divisions are
-    discarded as warm-start transient. The averaged composition therefore uses
-    the same number of divisions for every condition, independent of its growth
-    rate -- so slow (low-growth) mutants are not under-sampled relative to fast
-    ones.
-  * **Realized growth from division intervals.** ``growth = target_div * ln2 /
-    (sum of post-burn cycle times)`` -- the inverse average division time, the
-    same quantity the paper selects on.
+  * **Per-condition division-averaging, no fast-cell over-weighting.** Every
+    condition (each environment, each mutant) is a cell with its own network and
+    its own environment. A condition accumulates *post-burn* divisions (the first
+    ``burn_div`` are discarded as warm-start transient) and stops recording once
+    it reaches ``target_div`` -- so a fast condition is capped there rather than
+    contributing a flood of extra records. Each condition then yields exactly
+    **one** equally-weighted averaged point, independent of its growth rate, which
+    is what removes the fast-cell bias of the old global-record-count stop.
+    Conditions that never reach ``target_div`` within the step budget (e.g.
+    growth-collapsed mutants) contribute their achieved count instead; the caller
+    drops those below a floor (``min_div_keep`` in the driver). Their growth is
+    still measured without bias from the divisions they did complete; only the
+    precision of their averaged composition is lower (more scatter, no bias),
+    which the growth-collapsed mutants need so the low-growth end of the sign
+    correlation is not truncated away.
+  * **Realized growth from division intervals.** ``growth = n_div_post * ln2 /
+    (sum of post-burn cycle times)`` -- the inverse average division time (with
+    ``n_div_post = target_div`` for conditions that reach it), the same quantity
+    the paper selects on.
   * **Jeffreys zero-count policy.** At small ``N_max`` many species have zero
     molecules at a division; a Jeffreys pseudocount ``x_i = (N_i + p)/(N_tot +
     p*k)`` (default ``p = 0.5``) replaces the ``x_floor = 1e-30`` log clip. The
@@ -55,7 +63,7 @@ class AssayResult:
     comp_mean: np.ndarray        # (B,k) mean of per-division Jeffreys(0.5) comps
     pooled_counts: np.ndarray    # (B,k) sum of raw molecule counts over post-burn divisions
     pooled_total: np.ndarray     # (B,)  sum of N_tot over post-burn divisions
-    growth: np.ndarray           # (B,)  target_div*ln2 / sum(post-burn cycle times)
+    growth: np.ndarray           # (B,)  n_div_post*ln2 / sum(post-burn cycle times)
     n_div_post: np.ndarray       # (B,)  post-burn divisions actually recorded
     n_div_total: np.ndarray      # (B,)  all divisions (incl. burn-in)
     steps: int                   # tau-leap steps simulated
@@ -108,8 +116,11 @@ def run_condition_assay(subs_b, prods_b, cats_b, s_b, x0_b, cfg: Config,
         the batch indefinitely.
 
     A condition stops accumulating once it reaches ``target_div`` post-burn
-    divisions (extra divisions are ignored), so every condition's mean uses
-    exactly the same division count -- the unbiased protocol.
+    divisions (extra divisions are ignored), so each condition yields exactly one
+    equally-weighted averaged point regardless of its growth rate -- the property
+    that removes fast-cell over-weighting. Conditions too slow to reach
+    ``target_div`` within the step budget contribute their achieved count (see
+    ``n_div_post``); each such point is unbiased but averaged from fewer divisions.
 
     Because throughput is compute-bound in *total* cell-steps, finished
     conditions are dropped from the device batch (``compact_frac`` controls how
@@ -210,7 +221,10 @@ def noise_cloud_kmc(net: dict, s_row: np.ndarray, cfg: Config, N_max: int, *,
     per condition), the noise cloud keeps each division as a separate sample of
     the wild-type reaction-noise distribution. Because every noise cell is the
     same network in the same environment, there is no fast-cell bias to correct.
-    Returns (log-compositions, per-sample realized growth, info).
+    Returns (log-compositions, per-sample realized growth, cell ids, info). The
+    cell ids label which cell each division came from, so a downstream correlation
+    can cluster-bootstrap over cells (the divisions of one cell are correlated
+    repeated measures, not independent samples).
     """
     subs = _tile(net["subs"], n_cells)
     prods = _tile(net["prods"], n_cells)
@@ -222,11 +236,13 @@ def noise_cloud_kmc(net: dict, s_row: np.ndarray, cfg: Config, N_max: int, *,
                               burn_div=burn_div, dt=dt, chunk=chunk, mu_ref=mu_ref,
                               seed=seed, collect_divisions=True)
     if not res.div_records:
-        return np.zeros((0, cfg.k)), np.zeros(0), dict(n_records=0, steps=res.steps)
+        return (np.zeros((0, cfg.k)), np.zeros(0), np.zeros(0, int),
+                dict(n_records=0, steps=res.steps))
+    cell_ids = np.array([ci for ci, _, _ in res.div_records], dtype=int)
     comps = np.array([c for _, c, _ in res.div_records])
     # per-sample growth proxy: ln2 / cycle time of that division
     cycs = np.array([cy for _, _, cy in res.div_records])
     growth = np.where(cycs > 0, LN2 / cycs, 0.0)
     X = np.log(np.maximum(comps, cfg.x_floor))
-    return X, growth, dict(n_records=len(comps), steps=res.steps,
-                           n_div_post=res.n_div_post.tolist())
+    return X, growth, cell_ids, dict(n_records=len(comps), steps=res.steps,
+                                     n_div_post=res.n_div_post.tolist())

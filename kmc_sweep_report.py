@@ -39,10 +39,24 @@ def load(sweep_dir):
     return metrics
 
 
+def _cloud(m, name):
+    return (m.get("kmc_basis") or {}).get(name)
+
+
 def _mut_sign(m):
     """Signed mutation Pearson r on the KMC basis, or None if unmeasured."""
-    kb = (m.get("kmc_basis") or {}).get("mutation")
+    kb = _cloud(m, "mutation")
     return kb["pearson"] if kb else None
+
+
+def _ci_neg(c):
+    """True if the bootstrap CI lies entirely below 0 (a statistically negative sign)."""
+    return bool(c) and c["pearson_ci"][1] < 0
+
+
+def _ci_pos(c):
+    """True if the bootstrap CI lies entirely above 0."""
+    return bool(c) and c["pearson_ci"][0] > 0
 
 
 def overall_verdict(metrics):
@@ -58,14 +72,21 @@ def overall_verdict(metrics):
     ns = sorted(m["N_max"] for m in metrics)
     small, large = ns[0], ns[-1]
     sign = {m["N_max"]: _mut_sign(m) for m in metrics}
-    env_pos = all((m.get("kmc_basis") or {}).get("env", {}).get("pearson", 1) > 0
-                  for m in metrics)
+    mut_ci = {m["N_max"]: _cloud(m, "mutation") for m in metrics}
     have = {n: s for n, s in sign.items() if s is not None}
     if not have:
         return "**No measured mutation sign.** See per-N_max rows."
-    neg_everywhere = all(s < -0.2 for s in have.values())
-    pos_at_small = have.get(small, 0) > 0.2
-    neg_at_large = have.get(large, 0) < -0.2
+    # Require the environmental cloud to be statistically positive (CI > 0) everywhere;
+    # otherwise the growth axis itself is not resolved and no verdict is warranted.
+    env_pos = all(_ci_pos(_cloud(m, "env")) for m in metrics)
+    if not env_pos:
+        return ("**Growth axis not resolved.** The environmental growth-correlation CI does "
+                "not exclude 0 at some N_max; collect more conditions before judging.")
+    # Sign claims require the mutation bootstrap CI to exclude 0, not just the point estimate.
+    neg_everywhere = all(_ci_neg(mut_ci[n]) for n in have)
+    pos_everywhere = all(_ci_pos(mut_ci[n]) for n in have)
+    pos_at_small = _ci_pos(mut_ci.get(small))
+    neg_at_large = _ci_neg(mut_ci.get(large))
 
     if neg_everywhere:
         return ("**Genuine model feature (large-N and finite-N).** Under exact "
@@ -83,7 +104,7 @@ def overall_verdict(metrics):
                 "small N_max, where discrete-count extinction and division statistics "
                 "reshape the measured phenotype -- i.e. the paper's overlap is a "
                 "low-molecule-number effect and PR #2 was in the large-N regime.")
-    if all(s > 0.2 for s in have.values()):
+    if pos_everywhere:
         return ("**Large-N / assay artifact.** Exact KMC division-averaging aligns the "
                 "mutation and environmental growth-signs at every N_max; the split in "
                 "PR #2 came from the ODE fixed-point assay, not the dynamics.")

@@ -19,6 +19,22 @@ def test_boot_corr_recovers_sign_and_ci():
     assert c.spearman > 0.8 and c.n == 300
 
 
+def test_cluster_bootstrap_widens_ci_for_pseudoreplicated_data():
+    """Grouped bootstrap over cells gives a wider CI than treating divisions as independent."""
+    rng = np.random.default_rng(4)
+    n_cells, per = 20, 30
+    # Each cell has its own offset; within-cell points are tightly correlated (repeated measures).
+    cell_off = rng.normal(scale=1.0, size=n_cells)
+    x = np.concatenate([cell_off[c] + rng.normal(scale=0.05, size=per) for c in range(n_cells)])
+    y = np.concatenate([0.5 * cell_off[c] + rng.normal(scale=0.05, size=per) for c in range(n_cells)])
+    groups = np.repeat(np.arange(n_cells), per)
+    naive = R.boot_corr(x, y, n_boot=400, seed=1)
+    clustered = R.boot_corr(x, y, n_boot=400, seed=1, groups=groups)
+    naive_w = naive.pearson_ci[1] - naive.pearson_ci[0]
+    clustered_w = clustered.pearson_ci[1] - clustered.pearson_ci[0]
+    assert clustered_w > naive_w                        # cluster bootstrap is not falsely narrow
+
+
 def test_build_basis_orients_pc1_by_growth():
     rng = np.random.default_rng(1)
     # env cloud whose true PC1 anti-correlates with growth before orientation

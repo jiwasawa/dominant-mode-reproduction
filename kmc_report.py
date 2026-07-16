@@ -34,11 +34,19 @@ class Corr:
 
 
 def boot_corr(x: np.ndarray, y: np.ndarray, n_boot: int = 1000,
-              seed: int = 0) -> Corr:
-    """Pearson & Spearman correlation with bootstrap 95% CIs over samples."""
+              seed: int = 0, groups: np.ndarray | None = None) -> Corr:
+    """Pearson & Spearman correlation with bootstrap 95% CIs.
+
+    If ``groups`` is given (one label per sample), the bootstrap resamples whole
+    groups with replacement (a cluster bootstrap) rather than individual samples.
+    Use this for the reaction-noise cloud, whose records are repeated divisions of
+    a small number of cells: resampling individual divisions would treat those
+    correlated observations as independent and make the CI spuriously narrow.
+    """
     x = np.asarray(x, float); y = np.asarray(y, float)
     ok = np.isfinite(x) & np.isfinite(y)
     x, y = x[ok], y[ok]
+    g = np.asarray(groups)[ok] if groups is not None else None
     n = x.size
     if n < 3 or np.ptp(x) == 0 or np.ptp(y) == 0:
         nan = (float("nan"), float("nan"))
@@ -46,9 +54,16 @@ def boot_corr(x: np.ndarray, y: np.ndarray, n_boot: int = 1000,
     pr = float(pearsonr(x, y)[0])
     sr = float(spearmanr(x, y)[0])
     rng = np.random.default_rng(seed)
+    if g is not None:
+        uniq = np.unique(g)
+        members = {u: np.where(g == u)[0] for u in uniq}
     pb = np.empty(n_boot); sb = np.empty(n_boot)
     for b in range(n_boot):
-        idx = rng.integers(0, n, n)
+        if g is not None:
+            pick = rng.choice(uniq, size=uniq.size, replace=True)
+            idx = np.concatenate([members[u] for u in pick])
+        else:
+            idx = rng.integers(0, n, n)
         xb, yb = x[idx], y[idx]
         if np.ptp(xb) == 0 or np.ptp(yb) == 0:
             pb[b] = sb[b] = np.nan

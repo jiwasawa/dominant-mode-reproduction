@@ -42,7 +42,9 @@ def main():
     ap.add_argument("--N_max", type=int, default=100_000)
     ap.add_argument("--n_env", type=int, default=20)
     ap.add_argument("--n_mut", type=int, default=50)
-    ap.add_argument("--mut_frac", type=float, default=0.0005)
+    ap.add_argument("--mut_frac", type=float, default=0.005,
+                    help="match the production assay (0.5%) so the guardrail validates "
+                         "the same mutation regime")
     ap.add_argument("--target_div", type=int, default=12)
     ap.add_argument("--burn_div", type=int, default=3)
     ap.add_argument("--seed", type=int, default=0)
@@ -60,8 +62,12 @@ def main():
     keep = (a["n_div"] >= args.target_div) & (b["n_div"] >= args.target_div)
     ne = args.n_env
     env_keep = keep[:ne]; mut_keep = keep[ne:]
-    dgrowth = abs(np.concatenate([a["env_g"], a["mut_g"]]).mean() /
-                  np.concatenate([b["env_g"], b["mut_g"]]).mean() - 1.0)
+    # Compare mean growth over the SAME kept (fully-completed) conditions in both runs,
+    # so the guardrail reflects timestep accuracy, not partial-cycle estimates from
+    # conditions that finished in one run but not the other.
+    a_g = np.concatenate([a["env_g"], a["mut_g"]])[keep]
+    b_g = np.concatenate([b["env_g"], b["mut_g"]])[keep]
+    dgrowth = abs(a_g.mean() / b_g.mean() - 1.0)
 
     # shared basis (from dt=1 env) applied to both, compare env-PC1 coordinates
     basis, _ = R.build_basis(a["env_log"][env_keep], a["env_g"][env_keep])
