@@ -53,7 +53,55 @@ The confinement (and the transition that produces it) is reached under **both** 
 - **Deterministic env-PC1 EVR saturates near 100% vs the paper's 74%** - our ODE dynamics give a more perfectly 1-D environmental response than the paper's discrete model.
 - **N_max (division threshold / noise amplitude) is a free parameter** (unpublished for k=1000).
 
+## Resolution (issue #3): the split is a genuine model feature, not an ODE-assay artifact
+
+The section above left one question open: *the growth-sign split "appears to be a property of the
+Sato-Kaneko ODE proxy; whether the paper's exact discrete-molecule dynamics avoid it is untested."*
+Issue #3 tests exactly that with a **fixed-network exact-KMC Fig-6 assay** (no evolution): the paper's
+measurement done the paper's way -- exact discrete-molecule tau-leap with **per-condition
+division-averaging** (every environment and every mutant grown to the same number of post-burn
+divisions, so slow mutants are not under-sampled), realized growth from division intervals, and a
+Jeffreys zero-count policy -- swept over the division threshold `N_max` from 3,000 to 100,000.
+
+**The split persists under exact discrete-molecule dynamics, at every `N_max`.** The mutation
+growth-sign is an unambiguous, CI-tight `-1.0` (opposite the environmental `+0.94`) at
+`N_max = 3,000`, `10,000`, and `100,000` alike -- identical to the ODE proxy on the same conditions.
+So it is **not** a large-N limit, a PCA-basis, or an ODE-assay artifact: exact finite-N reaction and
+division noise do not remove it. This confirms the (high-confidence) prediction from the planning
+Codex consult and refutes the (medium-confidence) alternative that small `N_max` would reverse it.
+
+Quantitative summary (`figures/kmc_fig6/report.md`, bootstrap 95% CIs over conditions):
+
+| N_max | env `corr(PC1,growth)` | mutation | reaction noise | env-PC1 EVR |
+|---|---|---|---|---|
+| 3,000   | +0.94 | **-1.00** | +0.12 | 21% |
+| 10,000  | +0.94 | **-1.00** | +0.15 | 46% |
+| 100,000 | +0.94 | **-1.00** | +0.18 | 90% |
+
+Refinements this assay makes concrete:
+
+- **Fig 6a is a superposition of a local overlap and a separate branch.** The mild mutants (growth
+  within the environmental range) sit *on* the environmental curve near the wild type (curve residual
+  ~0.01); the growth-collapsing mutants form a separate, inverted branch far along the axis (high PC1
+  at low growth). The `-1.0` correlation is the branch; the "on the curve" reading holds only locally.
+- **Reaction noise (Fig 6b) is small and weakly `+`, not `-`.** Under exact KMC the noise cloud sits
+  at the wild type on the environmental curve; its growth-correlation is weakly positive (`+0.12..0.18`)
+  and shrinks as noise vanishes at large `N_max` -- so noise does not share the mutation branch's
+  inverted sign. (The PR #2 PDMP noise sign `-1.0` was an artifact of that engine's biased recording.)
+- **The paper's 74% env-PC1 EVR is a finite-N calibration point.** Exact division noise pulls the
+  env-PC1 EVR down monotonically as `N_max` shrinks (90% -> 46% -> 21%); it matches the paper's 74% at
+  `N_max ~ 4.4e4`. Below `N_max ~ 1000` the growth-carrying transporter's molecule count random-walks
+  to extinction and division nearly halts (finite-N viability breakdown), so the paper's regime is a
+  moderate finite-N one -- well inside the range where the split is unchanged.
+
+Guardrails (both pass): `dt = 1.0` vs `0.5` agree to <0.02% in mean growth and 0.99998 in env-PC1;
+the sign is stable under Jeffreys pseudocounts 0.1 / 0.5 / 1.0. Engine and metrics are unit-tested
+(`tests/test_kmc_assay.py`). New files: `kmc_assay.py`, `kmc_report.py`, `run_kmc_assay.py`,
+`validate_kmc_dt.py`, `kmc_sweep_report.py`.
+
+![KMC Fig-6 growth axis at N_max=100,000](figures/kmc_fig6/N100000/growth_axis.png)
+
 ## TLDR
 
 The paper's **dominant-mode / dimension-reduction result reproduces**: evolution collapses environmental change onto a 1-D mode that is the growth axis and the slowest relaxation mode, and mutation and reaction-noise changes are confined to that same mode (98-99% of variance), emerging at a sharp transition. Implementing the paper's **stochastic division-time selection** (a PDMP with exact binomial partition noise and inverse-division-time fitness) reproduces this and corrects PR #1's diagnosis (the prerequisite is evolutionary depth, not the selection rule).
-The **stronger Fig-6 claim - that all three changes lie on one growth-proportional curve - only partly holds**: the growth-rate correspondence splits by perturbation type (environmental `+`, mutation/noise `-`), so reaction noise sits on the environmental curve near the wild type but mutations form a separate, inverted, larger-amplitude branch. This growth-sign split appears to be a property of the Sato-Kaneko ODE proxy.
+The **stronger Fig-6 claim - that all three changes lie on one growth-proportional curve - only partly holds**: the growth-rate correspondence splits by perturbation type (environmental `+`, mutation `-`), so reaction noise sits on the environmental curve near the wild type but growth-collapsing mutations form a separate, inverted branch. An **exact discrete-molecule KMC assay (issue #3) shows this split is a genuine model feature, not an artifact of the ODE proxy**: it is unchanged (mutation `-1.0` vs environmental `+0.94`) under exact finite-N dynamics across `N_max` from 3,000 to 100,000, the range in which the paper's 74% env-PC1 EVR is reproduced (at `N_max ~ 4.4e4`).

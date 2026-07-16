@@ -81,6 +81,26 @@ def plot_trend(trend_npz, fname):
     fig.tight_layout(); fig.savefig(fname, dpi=150); plt.close(fig)
 
 
+def plot_kmc_growth_axis(env_pc1, env_g, mut_pc1, mut_g, noise, N_max, fname):
+    """Fig-6 growth axis: dominant-mode coordinate (PC1) vs realized growth rate.
+
+    Overlap (paper Eq. 15) => env, mutation and noise share one increasing curve.
+    A growth-sign split => mutation/noise form a branch inverted vs environment.
+    ``noise`` is an optional (pc1, growth) tuple.
+    """
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    ax.scatter(env_g, env_pc1, s=16, c="#1f77b4", alpha=0.7, label="environment")
+    ax.scatter(mut_g, mut_pc1, s=16, c="#d62728", alpha=0.7, label="mutation")
+    if noise is not None:
+        npc1, ng = noise
+        ax.scatter(ng, npc1, s=10, c="#2ca02c", alpha=0.4, label="reaction noise")
+    ax.set_xlabel("realized growth rate  $\\mu$")
+    ax.set_ylabel("dominant-mode coordinate (env-PC1)")
+    ax.set_title(f"KMC Fig-6 growth axis  (N_max = {N_max:,})")
+    ax.legend(frameon=False)
+    fig.tight_layout(); fig.savefig(fname, dpi=150); plt.close(fig)
+
+
 def plot_history(history, fname):
     h = np.asarray(history)
     fig, ax = plt.subplots(figsize=(5, 4))
