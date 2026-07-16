@@ -2,7 +2,7 @@
 import numpy as np
 
 from config import Config
-import analysis as A
+from network import generate_network
 import kmc_assay as K
 import kmc_report as R
 
@@ -75,17 +75,27 @@ def test_pooled_pseudocount_formula():
 
 # --------------------------- engine integration ---------------------------
 def test_run_condition_assay_records_and_growth():
-    """One fast division per cell (warm_frac near 1) exercises the full state machine."""
-    net = A.load_snapshot("runs/ode_evo/gen100.npz", "best")
+    """One fast division per cell (warm_frac near 1) exercises the full state machine.
+
+    Self-contained: a random network with a transporter-loaded warm start grows fast
+    enough to divide within the step budget, so the test needs no run artifact.
+    """
+    rng = np.random.default_rng(3)
+    net = generate_network(SMALL, rng)
+    # Concentrate mass on the transporters (species m..2m-1) so nutrient import --
+    # and hence growth -- is fast; mu = sum_i D s_i x_{m+i} ~ 1e-4 here.
+    x0 = np.full(SMALL.k, 0.1 / SMALL.k)
+    x0[SMALL.m:2 * SMALL.m] += 0.9 / SMALL.m
+    x0 = x0 / x0.sum()
     B = 8
-    subs = np.broadcast_to(net["subs"], (B, SMALL.n_reactions))
-    prods = np.broadcast_to(net["prods"], (B, SMALL.n_reactions))
-    cats = np.broadcast_to(net["cats"], (B, SMALL.n_reactions))
+    subs = np.broadcast_to(net.subs, (B, SMALL.n_reactions))
+    prods = np.broadcast_to(net.prods, (B, SMALL.n_reactions))
+    cats = np.broadcast_to(net.cats, (B, SMALL.n_reactions))
     s = np.broadcast_to(np.full(SMALL.m, 1.0 / SMALL.m, np.float32), (B, SMALL.m))
-    x0 = np.broadcast_to(net["x"], (B, SMALL.k))
-    res = K.run_condition_assay(subs, prods, cats, s, x0, SMALL, N_max=4000,
+    x0b = np.broadcast_to(x0, (B, SMALL.k))
+    res = K.run_condition_assay(subs, prods, cats, s, x0b, SMALL, N_max=4000,
                                 target_div=1, burn_div=0, dt=1.0, chunk=50,
-                                mu_ref=float(net["mu"]), warm_frac=0.9, seed=0)
+                                mu_ref=1e-4, max_cycle_slack=8.0, warm_frac=0.9, seed=0)
     assert res.n_div_post.min() >= 1                    # every cell recorded a division
     assert np.all(res.growth > 0) and np.all(np.isfinite(res.growth))
     assert np.allclose(res.comp_mean.sum(1), 1.0, atol=1e-6)
